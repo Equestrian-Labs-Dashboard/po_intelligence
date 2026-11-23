@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f6f1">
+  <meta name="description" content="Revisión ejecutiva de órdenes de compra con historial de ventas e inventario.">
+  <title>Corro + Cavali · P.O. Intelligence</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Navegación principal">
+      <a class="brand" href="#overview" aria-label="Corro and Cavali P.O. Intelligence, inicio">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M29.6 11.5a13 13 0 1 0 1.1 16.7M29 8.2v7.6h-7.6"/><path d="M12.4 21.2h15.2M12.4 26h10.1"/></svg></span>
+        <span class="brand-name">CORRO + CAVALI <small>P.O. INTELLIGENCE</small></span>
+      </a>
+
+      <span class="nav-caption">WORKSPACE</span>
+      <nav class="nav-list">
+        <a class="nav-link active" href="#overview"><span class="nav-icon">◫</span>Overview</a>
+        <a class="nav-link" href="#orders"><span class="nav-icon">▤</span>Purchase orders <span class="nav-count" id="navCount">3</span></a>
+        <a class="nav-link" href="#market"><span class="nav-icon">⌁</span>Market signals</a>
+        <a class="nav-link" href="#sources"><span class="nav-icon">◉</span>Data sources</a>
+      </nav>
+
+      <div class="sidebar-spacer"></div>
+      <div class="sidebar-card">
+        <span class="sidebar-card-icon">✳</span>
+        <strong>Built for better buys.</strong>
+        <p>Compare every line with demand, stock and the season ahead.</p>
+        <span class="sidebar-tag">PURCHASING · CORRO + CAVALI</span>
+      </div>
+      <div class="profile"><span class="avatar">C</span><span><strong>Corro team</strong><small>Purchasing workspace</small></span><span class="profile-menu">···</span></div>
+    </aside>
+
+    <main class="main-content" id="overview">
+      <header class="topbar">
+        <div class="breadcrumbs"><span>Workspace</span><span class="crumb-sep">/</span><strong>Purchase intelligence</strong></div>
+        <div class="topbar-actions">
+          <span class="demo-pill"><i></i><span id="dataMode">DEMO DATA</span></span>
+          <button class="icon-button" type="button" aria-label="Notifications">♧<b></b></button>
+          <span class="top-avatar">C</span>
+        </div>
+      </header>
+
+      <section class="welcome-row">
+        <div>
+          <p class="eyebrow"><span id="currentDate"></span> <span class="live-dot"></span> LIVE REVIEW</p>
+          <h1>Buy with a clearer picture.</h1>
+          <p class="lead">A fast, evidence-led review of what’s coming in and what customers actually buy.</p>
+        </div>
+        <div class="welcome-actions">
+          <button class="button button-light" id="exportBrief" type="button"><span>↗</span> Export brief</button>
+          <label class="button button-primary" for="poFile"><span>＋</span> Import P.O.</label>
+          <input class="visually-hidden" id="poFile" type="file" accept=".csv,.json,text/csv,application/json">
+        </div>
+      </section>
+
+      <div class="notice" id="notice" role="status">
+        <span class="notice-icon">ⓘ</span>
+        <span><strong>Demo data active.</strong> All sample orders and quantities are illustrative. Import Corro/Cavali exports for real comparisons; files stay in this browser session.</span>
+        <button type="button" id="dismissNotice" aria-label="Dismiss">×</button>
+      </div>
+
+      <section class="metric-grid" aria-label="Purchase order summary">
+        <article class="metric-card metric-featured">
+          <div class="metric-top"><span>Orders to review</span><span class="metric-icon">▤</span></div>
+          <div class="metric-value" id="metricOrders">03</div>
+          <div class="metric-foot"><span class="metric-positive">↑ <b id="metricReview">2 need a look</b></span><span>· latest P.O.s</span></div>
+        </article>
+        <article class="metric-card">
+          <div class="metric-top"><span>Units on selected P.O.</span><span class="metric-icon icon-mint">▦</span></div>
+          <div class="metric-value" id="metricUnits">710</div>
+          <div class="metric-foot"><span id="metricLines">4 line items</span><span>· merchandise</span></div>
+        </article>
+        <article class="metric-card">
+          <div class="metric-top"><span>Lines above demand</span><span class="metric-icon icon-amber">↗</span></div>
+          <div class="metric-value" id="metricAbove">02</div>
+          <div class="metric-foot"><span class="metric-muted">vs. 2 prior seasons</span></div>
+        </article>
+        <article class="metric-card">
+          <div class="metric-top"><span>Historical coverage</span><span class="metric-icon icon-blue">◷</span></div>
+          <div class="metric-value" id="metricCoverage">2<span class="metric-suffix">/2</span></div>
+          <div class="metric-foot"><span>complete seasons loaded</span></div>
+        </article>
+      </section>
+
+      <section class="order-toolbar" id="orders">
+        <div class="order-title"><span class="section-kicker">P.O. REVIEW</span><h2>Incoming orders <span class="order-count" id="ordersCount">3</span></h2></div>
+        <div class="toolbar-controls">
+          <label class="select-wrap store-select"><span class="sr-only">Store scope</span><select id="storeFilter" aria-label="Store scope"><option value="all">All stores</option><option value="corro">Corro</option><option value="cavali">Cavali</option></select><span class="select-caret">⌄</span></label>
+          <label class="select-wrap"><span class="sr-only">Select purchase order</span><select id="poSelect" aria-label="Select purchase order"></select><span class="select-caret">⌄</span></label>
+          <label class="select-wrap season-select"><span class="sr-only">Season window</span><select id="seasonSelect" aria-label="Season window"><option value="calendar">Calendar year</option><option value="oct-sep">Oct – Sep season</option><option value="apr-mar">Apr – Mar season</option></select><span class="select-caret">⌄</span></label>
+          <button class="icon-button filter-button" type="button" id="focusRisks" title="Focus review lines">☷</button>
+        </div>
+      </section>
+
+      <section class="review-layout">
+        <article class="panel lines-panel">
+          <div class="panel-heading">
+            <div><h3>Line-by-line comparison</h3><p id="comparisonSubtitle">Quantities against two completed seasons, by vendor and variant</p></div>
+            <button class="text-button" id="downloadLines" type="button">Download data <span>↓</span></button>
+          </div>
+          <div class="table-scroll">
+            <table class="comparison-table">
+              <thead><tr><th>PRODUCT / VARIANT</th><th>ORDER QTY</th><th id="season0Heading">SEASON</th><th id="season1Heading">SEASON</th><th>2-YR AVG.</th><th>CHANGE</th><th>ON HAND</th><th>OTHER P.O.</th><th>REVIEW</th></tr></thead>
+              <tbody id="comparisonRows"></tbody>
+            </table>
+          </div>
+          <div class="table-bottom"><span><i class="legend-dot dot-review"></i> Needs review <i class="legend-dot dot-ok"></i> In range</span><span>Latest stock snapshot · other P.O. uses imported orders <span class="help-tip" title="Stock is current. Other P.O. includes only orders present in the imported file.">?</span></span></div>
+        </article>
+
+        <aside class="insight-column">
+          <article class="panel executive-panel">
+            <div class="insight-heading"><div><span class="sparkle">✳</span><h3>Executive read</h3></div><span class="ai-label">2 MIN READ</span></div>
+            <p class="executive-summary" id="executiveSummary"></p>
+            <div class="priority-list" id="priorityList"></div>
+            <form class="decision-form" id="decisionForm">
+              <label>Manager decision<select id="decisionStatus"><option value="reviewing">Needs review</option><option value="approved">Approved as submitted</option><option value="adjust">Adjust quantities</option><option value="hold">Hold for follow-up</option></select></label>
+              <label>Decision note<textarea id="decisionNote" rows="2" maxlength="500" placeholder="Reason, planned growth, color/size change…"></textarea></label>
+              <div class="decision-save"><button class="outline-button" type="submit">Save review decision</button><span id="saveDecisionStatus" aria-live="polite"></span></div>
+            </form>
+            <button class="button button-forest full-button" id="copyBrief" type="button"><span>▣</span> Copy executive brief</button>
+            <p class="review-note">A signal to review, not an automatic change to the order.</p>
+          </article>
+
+          <article class="panel suggestion-panel">
+            <div class="suggestion-top"><span class="suggestion-icon">＋</span><div><span class="section-kicker">POTENTIAL GAP</span><h3 id="omittedTitle">Variant to consider</h3></div></div>
+            <p id="omittedCopy"></p>
+            <span class="signal-source" id="omittedSource">Based on historical sales · verify demand</span>
+          </article>
+        </aside>
+      </section>
+
+      <section class="bottom-grid">
+        <article class="panel market-panel" id="market">
+          <div class="panel-heading market-heading"><div><span class="section-kicker">BEYOND YOUR SALES</span><h3>Market signals</h3><p>Record evidence that could change the buy.</p></div><button class="outline-button" id="addEvidenceToggle" type="button">＋ Add finding</button></div>
+          <div class="signal-grid" id="signalGrid"></div>
+          <form class="evidence-form" id="evidenceForm" hidden>
+            <label>Signal type<select id="evidenceType"><option>Search interest</option><option>Vendor promotion</option><option>Competitor offer</option><option>Weather</option><option>Other</option></select></label>
+            <label>Finding<input id="evidenceText" type="text" maxlength="180" placeholder="Product, variant and what you found" required></label>
+            <label>Source link<input id="evidenceUrl" type="url" placeholder="https://…" required></label>
+            <button class="button button-primary" type="submit">Save finding</button>
+          </form>
+          <p class="market-footnote">External signals need a source and checked date. No market data is fetched automatically in this app.</p>
+        </article>
+
+        <article class="panel sources-panel" id="sources">
+          <div class="panel-heading source-heading"><div><span class="section-kicker">DATA CONNECTIONS</span><h3>Review sources</h3></div><span class="source-status"><i></i><span id="sourceStatus">Demo</span></span></div>
+          <button class="source-row" type="button" data-import="po"><span class="source-logo bill-logo">B</span><span><strong>BILL · P.O. export</strong><small id="poSourceState">Connection pending · import CSV</small></span><span class="source-arrow">↗</span></button>
+          <button class="source-row" type="button" data-import="sales"><span class="source-logo shopify-logo">S</span><span><strong>Shopify · Corro + Cavali sales</strong><small id="salesSourceState">2 seasons · demo</small></span><span class="source-arrow">↗</span></button>
+          <button class="source-row" type="button" data-import="stock"><span class="source-logo inventory-logo">▦</span><span><strong>Shopify · Corro + Cavali stock</strong><small id="stockSourceState">Latest snapshot · demo</small></span><span class="source-arrow">↗</span></button>
+          <input class="visually-hidden" id="salesFile" type="file" accept=".csv,.json,text/csv,application/json">
+          <input class="visually-hidden" id="stockFile" type="file" accept=".csv,.json,text/csv,application/json">
+          <button class="template-link" id="getTemplates" type="button">Download import templates <span>↓</span></button>
+        </article>
+      </section>
+
+      <footer class="app-footer"><span>Corro + Cavali · P.O. Intelligence <span class="footer-dot">·</span> v1.0</span><span id="lastUpdated">Illustrative data only · connectors pending</span></footer>
+    </main>
+  </div>
+</body>
+</html>
