@@ -38,7 +38,7 @@
     });
   }));
   const demoStock = demoTotals.map(item => ({store:item.store,vendor:item.vendor,sku:item.sku,variant:item.variant,onHand:item.stock}));
-  let state = { orders: structuredClone(demoPOs), sales: demoSales, salesCoverage:null, stock: demoStock, demo:{po:true,sales:true,stock:true}, loaded:{po:false,sales:false,stock:false}, storeFilter:'all', allowedStores:new Set(['corro','cavali']), currentUser:null, authReady:false, generatedAt:'', evidence:[], decisions:{}, risksOnly:false };
+  let state = { orders: structuredClone(demoPOs), sales: demoSales, salesCoverage:null, stock: demoStock, demo:{po:true,sales:true,stock:true}, loaded:{po:false,sales:false,stock:false}, storeFilter:'all', availableStores:new Set(['corro','cavali']), dataReady:false, generatedAt:'', evidence:[], decisions:{}, risksOnly:false };
   const seasonMonths = {calendar:[1,12], 'oct-sep':[10,9], 'apr-mar':[4,3]};
   const normalize = value => String(value ?? '').trim().toLowerCase().replace(/\s+/g,' ');
   const normalizeStore = value => {const s=normalize(value).replace(/[^a-z]/g,'');return s.includes('corro')?'corro':s.includes('cavali')||s.includes('cavalli')?'cavali':'';};
@@ -46,9 +46,9 @@
   const display = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const keyOf = row => [normalizeStore(row.store),normalize(row.vendor),normalize(row.sku),normalize(row.variant || `${row.color || ''} ${row.size || ''}`)].join('|');
   const number = value => value === null || value === undefined ? '—' : new Intl.NumberFormat('en-US',{maximumFractionDigits:0}).format(value);
-  function assertAllowedStores(rows){
-    const denied=rows.find(row=>!state.allowedStores.has(normalizeStore(row.store)));
-    if(denied)throw Error(`Your account does not have access to ${storeName(normalizeStore(denied.store))}.`);
+  function assertKnownStores(rows){
+    const invalid=rows.find(row=>!state.availableStores.has(normalizeStore(row.store)));
+    if(invalid)throw Error(`Unexpected store in data file: ${storeName(normalizeStore(invalid.store))}.`);
     return rows;
   }
 
@@ -171,7 +171,7 @@
   function sourceLabel(kind){
     const el=$(kind==='po'?'poSourceState':kind==='sales'?'salesSourceState':'stockSourceState');
     const rows=kind==='po'?state.orders:kind==='sales'?state.sales:state.stock;
-    const stores=[...state.allowedStores];
+    const stores=[...state.availableStores];
     const totals=stores.map(store=>{
       const matching=rows.filter(row=>row.store===store);
       const covered=kind==='sales'&&Array.isArray(state.salesCoverage?.[store])?state.salesCoverage[store]:null;
@@ -184,7 +184,7 @@
     else el.textContent=`${totals.join(' · ')} · GitHub`;
   }
   function updateSourceStatus(){
-    const isDemo=!state.authReady;
+    const isDemo=!state.dataReady;
     const allLoaded=Object.values(state.loaded).every(Boolean);
     $('dataMode').textContent=isDemo?'DEMO DATA':'LIVE DATA';
     $('sourceStatus').textContent=isDemo?'Demo':allLoaded?'Connected':'Partial';
@@ -193,7 +193,7 @@
     for(const kind of ['po','sales','stock'])sourceLabel(kind);
   }
   const orderKey=order=>`${order.store}|${order.poId}`;
-  function visibleOrders(){return state.orders.filter(order=>state.allowedStores.has(order.store)&&(state.storeFilter==='all'||order.store===state.storeFilter));}
+  function visibleOrders(){return state.orders.filter(order=>state.availableStores.has(order.store)&&(state.storeFilter==='all'||order.store===state.storeFilter));}
   function renderOrders(){
     const select=$('poSelect'),current=select.value;
     const available=visibleOrders();
@@ -271,7 +271,7 @@
     return response;
   }
   async function loadRepositoryData(){
-    const stores=[...state.allowedStores];
+    const stores=[...state.availableStores];
     const sales=[],stock=[],orders=[],coverage={};
     const generatedAt=[];
     let allPurchaseOrders=true,allSales=true,allStock=true;
@@ -279,7 +279,7 @@
       const poResponse=await fetchRepositoryFile(`/data/purchase-orders/${store}.csv`);
       if(poResponse){
         const rows=readRows(await poResponse.text(),true),parsed=importOrders(rows);
-        assertAllowedStores(parsed);
+        assertKnownStores(parsed);
         if(parsed.some(order=>order.store!==store))throw Error(`The ${store} P.O. file contains another store.`);
         orders.push(...parsed);
       }else allPurchaseOrders=false;
@@ -290,7 +290,7 @@
         if(bundle?.format!=='po-intelligence-shopify-sales'||bundle.version!==1||!Array.isArray(bundle.sales))throw Error(`${store} Shopify sales file has an unsupported format.`);
         const months=bundle.coverageByStore?.[store]?.completeMonths;
         if(!Array.isArray(months)||months.some(month=>!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)))throw Error(`${store} Shopify sales coverage is invalid.`);
-        const parsed=importSales(bundle.sales);assertAllowedStores(parsed);
+        const parsed=importSales(bundle.sales);assertKnownStores(parsed);
         if(parsed.some(row=>row.store!==store))throw Error(`${store} sales file contains another store.`);
         sales.push(...parsed);coverage[store]=months;
         if(bundle.generatedAt)generatedAt.push(bundle.generatedAt);
@@ -299,7 +299,7 @@
       const stockResponse=await fetchRepositoryFile(`/data/shopify/${store}-inventory.csv`);
       if(stockResponse){
         const rows=readRows(await stockResponse.text(),true),parsed=importStock(rows);
-        assertAllowedStores(parsed);
+        assertKnownStores(parsed);
         if(parsed.some(row=>row.store!==store))throw Error(`${store} inventory file contains another store.`);
         stock.push(...parsed);
       }else allStock=false;
@@ -308,39 +308,19 @@
     state.loaded={po:allPurchaseOrders,sales:allSales,stock:allStock};
     state.generatedAt=generatedAt.sort().at(-1)||'';
   }
-  function setStorePermissions(stores){
-    const allowed=new Set(stores.filter(store=>store==='corro'||store==='cavali'));
-    if(!allowed.size)throw Error('Your account has no store access configured for P.O. Intelligence.');
-    state.allowedStores=allowed;
-    const select=$('storeFilter');
-    for(const option of select.options){
-      option.hidden=option.value==='all'?allowed.size<2:!allowed.has(option.value);
-    }
-    state.storeFilter=allowed.size===1?[...allowed][0]:'all';
-    select.value=state.storeFilter;
-  }
   function showWorkspace(){
     $('bootStatus').hidden=true;$('appShell').hidden=false;
     renderOrders();render();
   }
   async function bootstrap(){
-    const configResponse=await fetch('/api/config',{credentials:'same-origin',cache:'no-store'});
-    const config=await configResponse.json().catch(()=>({}));
-    if(!configResponse.ok)throw Error(config.error||'Could not read the access configuration.');
-    if(!config.authRequired){showWorkspace();return;}
-
-    const userResponse=await fetch('/api/me',{credentials:'same-origin',cache:'no-store'});
-    const userData=await userResponse.json().catch(()=>({}));
-    if(!userResponse.ok)throw Error(userData.error||'Your sign-in expired. Refresh and sign in again.');
-    state.currentUser=userData;state.authReady=true;
+    state.availableStores=new Set(['corro','cavali']);
+    state.storeFilter='all';$('storeFilter').value='all';
+    state.dataReady=true;
     state.orders=[];state.sales=[];state.salesCoverage={};state.stock=[];
     state.demo={po:false,sales:false,stock:false};state.loaded={po:false,sales:false,stock:false};
     $('notice').hidden=true;
-    setStorePermissions(userData.allowedStores||[]);
-    const name=String(userData.user||userData.email||'Authorized user');
-    const initials=name.split(/\s+/).slice(0,2).map(part=>part[0]||'').join('').toUpperCase()||'U';
-    $('userName').textContent=name;$('userEmail').textContent=userData.email||'';
-    $('userAvatar').textContent=initials;$('topAvatar').textContent=initials;$('logoutBtn').hidden=false;
+    $('userName').textContent='Public dashboard';$('userEmail').textContent='Public access';
+    $('userAvatar').textContent='P';$('topAvatar').textContent='P';
     await loadRepositoryData();
     showWorkspace();
   }
@@ -348,7 +328,6 @@
     const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([encoder.encode(text)],{type}));link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
   }
   const quote=value=>`"${String(value??'').replaceAll('"','""')}"`;
-  $('logoutBtn').addEventListener('click',async()=>{await fetch('/api/logout',{method:'POST',credentials:'same-origin'}).catch(()=>{});location.reload();});
   $('poSelect').addEventListener('change',render);$('seasonSelect').addEventListener('change',render);
   $('storeFilter').addEventListener('change',()=>{state.storeFilter=$('storeFilter').value;renderOrders();render();});
   $('decisionForm').addEventListener('submit',event=>{event.preventDefault();const report=activeReport();if(!report)return;state.decisions[orderKey(report.order)]={status:$('decisionStatus').value,note:$('decisionNote').value.trim()};$('saveDecisionStatus').textContent='Saved in this session';render();});
@@ -382,6 +361,6 @@
   $('currentDate').textContent=new Intl.DateTimeFormat('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}).format(new Date()).toUpperCase();
   bootstrap().catch(error=>{
     const status=$('bootStatus');status.classList.add('boot-error');
-    status.textContent=`Secure workspace could not be loaded: ${error.message||'please refresh or contact the portal administrator.'}`;
+    status.textContent=`P.O. Intelligence could not be loaded: ${error.message||'please refresh the page.'}`;
   });
 })();
