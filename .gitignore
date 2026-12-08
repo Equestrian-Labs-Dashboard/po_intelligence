@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+data/private/
+data/shopify-export/
+*.token
+*.secret
