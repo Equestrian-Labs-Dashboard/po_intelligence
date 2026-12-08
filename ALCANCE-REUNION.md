@@ -6,7 +6,7 @@ El proyecto de esta carpeta es **P.O. Intelligence**, independiente del dashboar
 
 Al cargar una P.O., revisar vendor y cada SKU/color/talla contra hasta dos años/temporadas de ventas, inventario y otras P.O. abiertas. Comenzar validando las últimas tres órdenes. Mostrar qué cantidades están muy por encima o debajo del promedio, cuáles variantes con demanda quedaron fuera y posibles señales externas (búsquedas, promociones, competidores y clima). El resultado debe ser breve: menos de dos minutos de lectura. El flujo pedido es revisión inicial por Cecilia y luego envío a Tatum. La demora indicada en la conversación fue entre dos y veinticuatro horas, pendiente de acuerdo.
 
-La app ya resuelve la importación, separación Corro/Cavali, comparación, alertas, evidencias manuales y exportación de resumen. BILL, las conexiones Shopify de Corro y Cavali, el disparador y el correo quedan pendientes.
+El proyecto de esta carpeta entrega el dashboard con datos demo, comparación por tienda, usuario, resumen, evidencias manuales, exportación y guía para actualizar desde GitHub web. Se incorporó Google Sign-In y el mismo modelo de permisos de Purchase: User Access Registry en Google Sheets, permisos por reporte y tienda, y bitácora de acceso. El extractor Shopify y la GitHub Action semanal están programados desde el 15 de diciembre de 2026 y requieren repositorio privado. BILL automático, disparadores de P.O. y correo siguen pendientes.
 
 ## Otros proyectos que mencionó Ceci
 

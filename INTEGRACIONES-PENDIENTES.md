@@ -1,28 +1,22 @@
-# Integraciones pendientes · P.O. Intelligence
+# Estado de integraciones · P.O. Intelligence
 
-## Flujo objetivo
+| Parte | Estado |
+|---|---|
+| Interfaz | Dashboard moderno, comparación por P.O./vendor/SKU/variante, revisión ejecutiva, señales documentadas y exportación de resumen. El demo público usa solo datos ilustrativos. |
+| Control de usuarios | Google Sign-In, cookie de sesión firmada, Google Sheets User Access Registry, autorización `po_intelligence` + sucursal `Corro`/`Cavali`, cierre de sesión y registro de accesos en Sheets. |
+| Shopify Corro + Cavali | Extractor GraphQL/ShopifyQL listo; secretos de tienda se leen solo durante la extracción. Publica ventas mensuales con cobertura certificada e inventario `on_hand` por almacén en cuatro archivos separados por tienda. |
+| GitHub Actions | Semanal, martes 15:00 UTC / 11:00 Bolivia, desde 15-dic-2026. Tiene ejecución manual, valida fecha y repositorio privado antes de exponer credenciales al extractor. |
+| Cloudflare Pages | Git integration desde la raíz del repositorio. Pages Functions autorizan `/` y `/data/*`; los archivos reales no se sirven si `AUTH_REQUIRED` no está activo. |
+| P.O. de BILL | Fuente manual por ahora: editar `data/purchase-orders/corro.csv` y `cavali.csv` desde GitHub web. No hay conexión automática con BILL. |
+| Email y flujo de aprobación | Pendiente: no envía mensajes ni aprueba/rechaza órdenes automáticamente. El resumen puede exportarse para la revisión humana. |
 
-1. Leer nuevas P.O. de mercancía de BILL, con tienda, vendor, fecha, estado, SKU/variante y unidades.
-2. Consultar ventas Shopify de Corro y Cavali por variante y mes para al menos dos temporadas comparables.
-3. Consultar existencias actuales por ubicación y conservar claro el alcance de stock de cada tienda.
-4. Comparar además las otras P.O. abiertas de BILL para esa tienda y variante.
-5. Preparar el resumen ejecutivo cuando ingrese la P.O.; validar primero las últimas tres P.O. históricas.
-6. Enviar primero a Cecilia para revisión y después compartir con Tatum. La conversación propone un aviso entre 2 y 24 horas; el intervalo final queda por definir.
+## Shopify
 
-## Conexiones necesarias
+GitHub Actions recibe `CORRO_SHOPIFY_STORE`, `CORRO_SHOPIFY_TOKEN`, `CAVALI_SHOPIFY_STORE` y `CAVALI_SHOPIFY_TOKEN` desde repository secrets. Valores no se imprimen ni se guardan en el proyecto. El repositorio debe ser privado antes de la primera extracción.
 
-| Fuente | Estado | Campos que necesita la app |
-|---|---|---|
-| BILL | Pendiente de acceso/API | Tienda, ID de P.O., fecha, vendor, estado, SKU, producto, variante/color/talla, unidades ordenadas |
-| Shopify Corro | Pendiente de credenciales | Ventas mensuales por variante para dos temporadas, catálogo/SKU/vendor y snapshot de inventario |
-| Shopify Cavali | Pendiente de credenciales | El mismo contrato de Shopify, identificado como `store=cavali` y separado de Corro |
-| Otras P.O. abiertas | Pendiente de la conexión BILL | Unidades aún abiertas por tienda, vendor y SKU/variante; deduplicar la P.O. actual |
-| Mercado externo | Captura manual disponible | Búsqueda, promoción de vendor, oferta de competidor o clima; URL, fecha revisada y SKU/variante relacionado |
-| Email y disparador | Pendiente | Notificación tras P.O. nueva, destinatarios aprobados, retraso y entrega de Cecilia a Tatum |
+El token/app Shopify requiere permisos de lectura para productos, inventario, ubicaciones e informes. ShopifyQL requiere `read_reports` y aprobación de nivel 2 de datos protegidos de cliente. [Scopes de Shopify](https://shopify.dev/docs/api/usage/access-scopes) · [Requisito de ShopifyQL](https://shopify.dev/docs/api/admin-graphql/latest/queries/shopifyqlQuery).
 
-## Contrato de datos ya soportado
-
-La interfaz importa CSV o arreglos JSON con estas columnas:
+## Formato P.O.
 
 ```text
 P.O.:       store, po_id, ordered_at, vendor, sku, product, variant, color, size, quantity, status
@@ -30,26 +24,13 @@ Ventas:     store, month, vendor, sku, variant, color, size, units
 Inventario: store, vendor, sku, variant, color, size, on_hand
 ```
 
-`store` es obligatorio (`corro` o `cavali`). La clave de cruce es tienda + vendor + SKU + variante. No se debe inferir una tienda por vendor si la fuente no identifica a qué tienda pertenece la orden.
+`store` es `corro` o `cavali`. La comparación de Shopify se hace por tienda, vendor, SKU y variante. La cobertura mensual está certificada antes de marcar un período completo.
 
-Una temporada solo se marca completa si hay filas fuente para cada mes del intervalo en esa tienda. Para convertir filas ausentes en cero, el extractor debe certificar que el mes completo fue consultado y que su export cubre el catálogo; de lo contrario la temporada debe seguir incompleta.
+## Pendientes para completar el flujo pedido
 
-## Implementación de producción
+1. Conectar BILL por OAuth/API/webhook para capturar nuevas P.O. e historial de órdenes abiertas.
+2. Confirmar con el equipo la revisión inicial de las últimas tres P.O. por tienda.
+3. Definir el lapso entre Cecilia y Tatum, destinatarios y texto; agregar envío idempotente con aprobación humana.
+4. Acordar fuentes para señales externas y su registro con enlace y fecha por SKU.
 
-- Ejecutar extracción y lectura de BILL/Shopify en GitHub Actions o runtime servidor con credenciales guardadas como secrets. No poner tokens en GitHub Pages ni en los archivos del navegador.
-- Crear un conector y estado de cobertura independiente para cada tienda. Validar el token/tienda y no publicar si falta una de ellas o si la extracción quedó paginada a medias.
-- Publicar solo un paquete de datos normalizado y mínimo, después de una extracción completa. Evitar escribir exports originales, datos personales de clientes o tokens en el repo.
-- Para BILL, preferir webhook de nueva P.O.; usar polling programado si no hay webhook habilitado. Procesar de forma idempotente para no reenviar la misma P.O.
-- Guardar cada revisión y evidencia de mercado con fuente, fecha y P.O. asociada. La evidencia externa no debe cambiar cantidades automáticamente.
-- Probar con las últimas tres P.O. antes de habilitar alertas. Acordar demora (2–24 horas), revisar destinatarios y probar el resumen con Cecilia antes de enviarlo a Tatum.
-
-## Secrets por definir
-
-Nombres sugeridos, vacíos intencionalmente:
-
-- `BILL_CLIENT_ID`, `BILL_CLIENT_SECRET`, `BILL_REFRESH_TOKEN` o credenciales OAuth equivalentes.
-- `CORRO_SHOPIFY_STORE`, `CORRO_SHOPIFY_TOKEN`.
-- `CAVALI_SHOPIFY_STORE`, `CAVALI_SHOPIFY_TOKEN`.
-- `PO_REVIEW_EMAIL_FROM`, `PO_REVIEW_EMAIL_TO_CECILIA`, `PO_REVIEW_EMAIL_TO_TATUM` (configuración de entrega segura, no valores dentro del sitio).
-
-No activar el envío hasta verificar el acceso a las cuentas, destinatarios y alcance de datos permitido para cada tienda.
+No crear secretos `BILL_*` o de correo hasta que exista una integración que los use. Git integration de Cloudflare Pages no requiere que guardes un token de Cloudflare en GitHub.

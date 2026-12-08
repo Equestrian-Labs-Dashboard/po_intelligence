@@ -1,39 +1,22 @@
-# Corro + Cavali · P.O. Intelligence
+# P.O. Intelligence · Corro + Cavali
 
-Aplicación independiente para revisar órdenes de compra por tienda, vendor, SKU, color y talla. **No forma parte del dashboard Purchase.** La carpeta se puede subir sola como un nuevo repositorio GitHub.
+Independent dashboard for reviewing purchase orders against Shopify sales history and warehouse inventory. It includes Google sign-in, a Google Sheets user registry, branch-level permissions, an access log, and a weekly Shopify export.
 
-## Abrir y publicar
+## Publish through the web interfaces
 
-La aplicación es estática: abre `index.html` o sube el contenido de esta carpeta a la raíz de un repositorio nuevo y habilita GitHub Pages para la rama `main` y la carpeta raíz. No requiere instalación ni build.
+Use the small upload package linked in the handoff, extract it in File Explorer, and upload its contents to the **root** of a new GitHub repository using **Add file → Upload files**. The `.github` folder must stay at repository root so Actions can find the schedule. Start with a public repository for design review; it contains only demo figures and empty P.O. templates.
 
-## Funciones listas
+After review, make the repository private, configure Cloudflare Pages and Google user access, then add Shopify credentials as GitHub Actions secrets. Follow [CONFIGURACION-INTERFAZ-WEB.md](CONFIGURACION-INTERFAZ-WEB.md) for the exact screen-by-screen setup. Do not add tokens to repository files.
 
-- Importa exports normalizados de BILL, ventas mensuales e inventario en CSV o JSON desde el navegador.
-- Separa **Corro** y **Cavali** en todos los cálculos. El selector permite revisar todas las P.O. o filtrar una tienda; nunca suma ventas entre tiendas.
-- Compara cada línea contra dos temporadas completas (año calendario, octubre–septiembre o abril–marzo).
-- Contrasta unidades pedidas, ventas, existencias y unidades de otras P.O. abiertas incluidas en el archivo.
-- Marca aumentos grandes, exceso de oferta combinada, cantidades bajas, falta de demanda e historial incompleto.
-- Señala variantes del vendor con ventas históricas que no aparecen en la P.O.
-- Registra hallazgos de búsqueda, promociones de vendor, competidores y clima con fecha y URL de origen.
-- Guarda la decisión y nota del manager por P.O. y las incluye en el resumen exportado.
-- Exporta el detalle CSV y un resumen ejecutivo para leer en menos de dos minutos.
+The scheduled extraction is Tuesdays at 11:00 Bolivia time, beginning December 15, 2026. It runs only when the repository is private and writes per-store sales and inventory files into the private repo; Cloudflare Pages redeploys from Git integration. **Keep the repository private after the first real sync** because its Git history will contain the business exports. Data routes require a valid Google session, the `po_intelligence` report permission, and access to the requested store.
 
-Los umbrales son alertas para revisar; no cambian una orden. Si faltan meses de un período, la temporada se muestra incompleta y no se trata como cero ventas. El stock es el último snapshot importado, no el stock en la fecha de la P.O.
+## P.O. files
 
-## Importación
+Edit these files in GitHub to add or update P.O. lines:
 
-Descarga los esquemas con **Download import templates**. Incluyen la columna `store`, que acepta `corro` o `cavali`:
+- `data/purchase-orders/corro.csv`
+- `data/purchase-orders/cavali.csv`
 
-- P.O.: `store, po_id, ordered_at, vendor, sku, product, variant, color, size, quantity, status`
-- Shopify sales mensual: `store, month, vendor, sku, variant, color, size, units`
-- Shopify inventory actual: `store, vendor, sku, variant, color, size, on_hand`
+Keep one row per SKU and preserve the header. Required columns are `store,po_id,ordered_at,vendor,sku,quantity`; dates use `YYYY-MM-DD` and quantity must be a positive whole number. Other columns are `product,variant,color,size,status`.
 
-Fechas `YYYY-MM-DD`; meses `YYYY-MM`. Mantén la identidad vendor + SKU + variante consistente en cada tienda. Las filas de ventas deben cubrir todos los meses de dos temporadas para que se certifique la cobertura. Una importación válida reemplaza los datos de demo de esa fuente. Archivos, evidencias y decisiones permanecen solo en memoria durante esa sesión del navegador; no se suben a GitHub ni a un servidor y se pierden al recargar la página.
-
-La demo contiene productos y cifras inventados. No representa resultados de Corro ni Cavali.
-
-## Conexiones pendientes
-
-Esta versión ya acepta y analiza archivos normalizados de ambas tiendas. Aún falta conectar las APIs de BILL, Shopify Corro y Shopify Cavali, programar la detección de nuevas P.O. y el envío de correos. El acceso y las credenciales no están en este proyecto; para producción deben configurarse en un entorno servidor protegido, nunca en `app.js`.
-
-Revisa [`INTEGRACIONES-PENDIENTES.md`](INTEGRACIONES-PENDIENTES.md) para el contrato de datos y los pasos. La reunión y los otros proyectos solicitados están en [`ALCANCE-REUNION.md`](ALCANCE-REUNION.md).
+The review compares P.O. lines by store, vendor, SKU and variant. Shopify’s product vendor should match the vendor text in the P.O. for sales history to line up. BILL email automation and external market research remain future integrations; this release does not send email or change orders.

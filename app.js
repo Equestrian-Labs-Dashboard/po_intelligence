@@ -38,7 +38,7 @@
     });
   }));
   const demoStock = demoTotals.map(item => ({store:item.store,vendor:item.vendor,sku:item.sku,variant:item.variant,onHand:item.stock}));
-  let state = { orders: structuredClone(demoPOs), sales: demoSales, stock: demoStock, demo:{po:true,sales:true,stock:true}, loaded:{po:false,sales:false,stock:false}, started:false, storeFilter:'all', evidence:[], decisions:{}, risksOnly:false };
+  let state = { orders: structuredClone(demoPOs), sales: demoSales, salesCoverage:null, stock: demoStock, demo:{po:true,sales:true,stock:true}, loaded:{po:false,sales:false,stock:false}, storeFilter:'all', allowedStores:new Set(['corro','cavali']), currentUser:null, authReady:false, generatedAt:'', evidence:[], decisions:{}, risksOnly:false };
   const seasonMonths = {calendar:[1,12], 'oct-sep':[10,9], 'apr-mar':[4,3]};
   const normalize = value => String(value ?? '').trim().toLowerCase().replace(/\s+/g,' ');
   const normalizeStore = value => {const s=normalize(value).replace(/[^a-z]/g,'');return s.includes('corro')?'corro':s.includes('cavali')||s.includes('cavalli')?'cavali':'';};
@@ -46,6 +46,11 @@
   const display = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const keyOf = row => [normalizeStore(row.store),normalize(row.vendor),normalize(row.sku),normalize(row.variant || `${row.color || ''} ${row.size || ''}`)].join('|');
   const number = value => value === null || value === undefined ? '—' : new Intl.NumberFormat('en-US',{maximumFractionDigits:0}).format(value);
+  function assertAllowedStores(rows){
+    const denied=rows.find(row=>!state.allowedStores.has(normalizeStore(row.store)));
+    if(denied)throw Error(`Your account does not have access to ${storeName(normalizeStore(denied.store))}.`);
+    return rows;
+  }
 
   function csvRows(text) {
     const rows=[];let row=[],field='',quoted=false;
@@ -63,10 +68,10 @@
     if(new Set(headers).size!==headers.length)throw Error('The CSV has duplicate column names.');
     return rows.map((values,index)=>{if(values.length!==headers.length)throw Error(`Row ${index+2} has a different number of columns.`);return Object.fromEntries(headers.map((h,i)=>[h,values[i].trim()]));});
   }
-  function readRows(raw) {
+  function readRows(raw, allowEmpty=false) {
     const trimmed=raw.trim();
     const rows=trimmed.startsWith('[')?JSON.parse(trimmed):csvRows(raw);
-    if(!Array.isArray(rows)||!rows.length)throw Error('The file has no data rows.');
+    if(!Array.isArray(rows)||(!allowEmpty&&!rows.length))throw Error('The file has no data rows.');
     return rows;
   }
   function required(row, ...names) { for(const name of names){if(row[name] !== undefined && String(row[name]).trim() !== '') return row[name];} return ''; }
@@ -128,7 +133,8 @@
   }
   function analyze(order) {
     const periods=getPeriods(order).map(period=>({...period,months:monthsBetween(period.start,period.end)}));
-    const coveredMonths=new Set(state.sales.filter(row=>row.store===order.store).map(row=>String(row.month).slice(0,7)));
+    const declaredCoverage=state.salesCoverage?.[order.store];
+    const coveredMonths=new Set(Array.isArray(declaredCoverage)?declaredCoverage:state.sales.filter(row=>row.store===order.store).map(row=>String(row.month).slice(0,7)));
     for(const period of periods)period.complete=period.months.every(month=>coveredMonths.has(month));
     const salesMap=new Map();
     for(const row of state.sales){
@@ -165,31 +171,29 @@
   function sourceLabel(kind){
     const el=$(kind==='po'?'poSourceState':kind==='sales'?'salesSourceState':'stockSourceState');
     const rows=kind==='po'?state.orders:kind==='sales'?state.sales:state.stock;
-    const totals=['corro','cavali'].map(store=>{
+    const stores=[...state.allowedStores];
+    const totals=stores.map(store=>{
       const matching=rows.filter(row=>row.store===store);
-      const count=kind==='sales'?new Set(matching.map(row=>row.month)).size:matching.length;
+      const covered=kind==='sales'&&Array.isArray(state.salesCoverage?.[store])?state.salesCoverage[store]:null;
+      const count=kind==='sales'?(covered?covered.length:new Set(matching.map(row=>row.month)).size):matching.length;
       const unit=kind==='sales'?'months':kind==='po'?'P.O.s':'rows';
-      return `${storeName(store)} ${count} ${unit}`;
+      return `${storeName(store)} ${kind==='sales'&&!covered?'waiting':`${count} ${unit}`}`;
     });
     if(state.demo[kind])el.textContent=`${totals.join(' · ')} · demo`;
-    else if(state.loaded[kind])el.textContent=`${totals.join(' · ')} · session`;
-    else el.textContent='No file imported';
+    else if(kind==='sales')el.textContent=`${totals.join(' · ')} · Shopify`;
+    else el.textContent=`${totals.join(' · ')} · GitHub`;
   }
   function updateSourceStatus(){
-    const allDemo=Object.values(state.demo).every(Boolean);
-    const bothStoresLoaded=['po','sales','stock'].every(kind=>{
-      const rows=kind==='po'?state.orders:kind==='sales'?state.sales:state.stock;
-      return ['corro','cavali'].every(store=>rows.some(row=>row.store===store));
-    });
-    const allLoaded=Object.values(state.loaded).every(Boolean)&&bothStoresLoaded;
-    $('dataMode').textContent=allDemo?'DEMO DATA':allLoaded?'IMPORT SESSION':'PARTIAL DATA';
-    $('sourceStatus').textContent=allDemo?'Demo':allLoaded?'Loaded':'Partial';
-    document.querySelector('.source-status i').style.background=allDemo?'#d99d4c':allLoaded?'#71a37b':'#d99d4c';
-    $('lastUpdated').textContent=allDemo?'Illustrative data only · not connected to BILL or Shopify':allLoaded?'Imported files held in this browser session':'Import the other source files to complete the review';
+    const isDemo=!state.authReady;
+    const allLoaded=Object.values(state.loaded).every(Boolean);
+    $('dataMode').textContent=isDemo?'DEMO DATA':'LIVE DATA';
+    $('sourceStatus').textContent=isDemo?'Demo':allLoaded?'Connected':'Partial';
+    document.querySelector('.source-status i').style.background=isDemo?'#d99d4c':allLoaded?'#71a37b':'#d99d4c';
+    $('lastUpdated').textContent=isDemo?'Illustrative data only · not connected to BILL or Shopify':state.generatedAt?`Shopify snapshot ${new Date(state.generatedAt).toLocaleString('en-US',{dateStyle:'medium',timeStyle:'short'})} · P.O.s from GitHub`:'P.O.s from GitHub · Shopify sync starts Dec 15, 2026';
     for(const kind of ['po','sales','stock'])sourceLabel(kind);
   }
   const orderKey=order=>`${order.store}|${order.poId}`;
-  function visibleOrders(){return state.orders.filter(order=>state.storeFilter==='all'||order.store===state.storeFilter);}
+  function visibleOrders(){return state.orders.filter(order=>state.allowedStores.has(order.store)&&(state.storeFilter==='all'||order.store===state.storeFilter));}
   function renderOrders(){
     const select=$('poSelect'),current=select.value;
     const available=visibleOrders();
@@ -222,8 +226,8 @@
     if(!visibleOrders().length){
       $('metricOrders').textContent='00';$('metricReview').textContent='awaiting P.O. import';$('metricUnits').textContent='—';$('metricLines').textContent='no selected order';$('metricAbove').textContent='00';$('metricCoverage').innerHTML='0<span class="metric-suffix">/2</span>';
       $('ordersCount').textContent='00';$('navCount').textContent='0';
-      $('comparisonRows').innerHTML=`<tr><td colspan="9" class="empty-row">${state.orders.length?'No P.O. in this store. Select All stores or import a matching P.O.':'Import a P.O. file to begin the review.'}</td></tr>`;
-      $('executiveSummary').textContent='Add a P.O. export, Shopify sales history and the latest inventory snapshot to create a grounded review.';
+      $('comparisonRows').innerHTML=`<tr><td colspan="9" class="empty-row">${state.orders.length?'No P.O. in this store yet. Add its rows in the GitHub repository.':'Add a P.O. to data/purchase-orders in GitHub to begin the review.'}</td></tr>`;
+      $('executiveSummary').textContent='P.O. rows are managed in GitHub. Shopify sales and inventory appear after the weekly sync is enabled.';
       $('priorityList').innerHTML='';$('omittedTitle').textContent='Waiting for a P.O.';$('omittedCopy').textContent='Historical variants will appear here when the order and sales files are loaded.';$('omittedSource').textContent='No comparison available';
       $('saveDecisionStatus').textContent='';
       $('exportBrief').disabled=true;$('copyBrief').disabled=true;$('downloadLines').disabled=true;return;
@@ -260,29 +264,91 @@
     const report=activeReport(),relevant=state.evidence.filter(e=>report&&e.poKey===orderKey(report.order));
     return kinds.map(([name,glyph])=>{const item=relevant.find(e=>e.type===name);return `<article class="signal-card ${item?'has-evidence':''}"><div class="signal-head"><span class="signal-glyph">${glyph}</span>${name}</div><p>${item?display(item.text):'No verified finding yet'}</p>${item?`<small class="signal-date">Checked ${display(item.checkedAt)}</small>`:''}${item&&item.url?`<a href="${display(item.url)}" target="_blank" rel="noopener noreferrer">${display(item.url)}</a>`:''}</article>`;}).join('');
   }
-  async function importFile(kind,file){
-    if(!file)return;
-    if(file.size>5*1024*1024)throw Error('Choose a file under 5 MB.');
-    const rows=readRows(await file.text());
-    const parsed=kind==='po'?importOrders(rows):kind==='sales'?importSales(rows):importStock(rows);
-    if(!state.started){state.orders=[];state.sales=[];state.stock=[];state.demo={po:false,sales:false,stock:false};state.started=true;}
-    if(kind==='po')state.orders=parsed;
-    if(kind==='sales')state.sales=parsed;
-    if(kind==='stock')state.stock=parsed;
-    state.loaded[kind]=true;
-    renderOrders();
-    $('notice').hidden=false;$('notice').innerHTML=`<span class="notice-icon">✓</span><span><strong>${display(file.name)} loaded.</strong> This file is available in the current browser session.</span><button type="button" id="dismissNotice" aria-label="Dismiss">×</button>`;
-    bindNotice();render();
+  async function fetchRepositoryFile(path){
+    const response=await fetch(path,{credentials:'same-origin',cache:'no-store'});
+    if(response.status===404)return null;
+    if(!response.ok)throw Error(`Could not load protected project data (${response.status}). Sign in again or check the GitHub data file.`);
+    return response;
+  }
+  async function loadRepositoryData(){
+    const stores=[...state.allowedStores];
+    const sales=[],stock=[],orders=[],coverage={};
+    const generatedAt=[];
+    let allPurchaseOrders=true,allSales=true,allStock=true;
+    for(const store of stores){
+      const poResponse=await fetchRepositoryFile(`/data/purchase-orders/${store}.csv`);
+      if(poResponse){
+        const rows=readRows(await poResponse.text(),true),parsed=importOrders(rows);
+        assertAllowedStores(parsed);
+        if(parsed.some(order=>order.store!==store))throw Error(`The ${store} P.O. file contains another store.`);
+        orders.push(...parsed);
+      }else allPurchaseOrders=false;
+
+      const salesResponse=await fetchRepositoryFile(`/data/shopify/${store}-sales.json`);
+      if(salesResponse){
+        let bundle;try{bundle=await salesResponse.json();}catch{throw Error(`${store} Shopify sales JSON is invalid.`);}
+        if(bundle?.format!=='po-intelligence-shopify-sales'||bundle.version!==1||!Array.isArray(bundle.sales))throw Error(`${store} Shopify sales file has an unsupported format.`);
+        const months=bundle.coverageByStore?.[store]?.completeMonths;
+        if(!Array.isArray(months)||months.some(month=>!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)))throw Error(`${store} Shopify sales coverage is invalid.`);
+        const parsed=importSales(bundle.sales);assertAllowedStores(parsed);
+        if(parsed.some(row=>row.store!==store))throw Error(`${store} sales file contains another store.`);
+        sales.push(...parsed);coverage[store]=months;
+        if(bundle.generatedAt)generatedAt.push(bundle.generatedAt);
+      }else allSales=false;
+
+      const stockResponse=await fetchRepositoryFile(`/data/shopify/${store}-inventory.csv`);
+      if(stockResponse){
+        const rows=readRows(await stockResponse.text(),true),parsed=importStock(rows);
+        assertAllowedStores(parsed);
+        if(parsed.some(row=>row.store!==store))throw Error(`${store} inventory file contains another store.`);
+        stock.push(...parsed);
+      }else allStock=false;
+    }
+    state.orders=orders;state.sales=sales;state.salesCoverage=coverage;state.stock=stock;
+    state.loaded={po:allPurchaseOrders,sales:allSales,stock:allStock};
+    state.generatedAt=generatedAt.sort().at(-1)||'';
+  }
+  function setStorePermissions(stores){
+    const allowed=new Set(stores.filter(store=>store==='corro'||store==='cavali'));
+    if(!allowed.size)throw Error('Your account has no store access configured for P.O. Intelligence.');
+    state.allowedStores=allowed;
+    const select=$('storeFilter');
+    for(const option of select.options){
+      option.hidden=option.value==='all'?allowed.size<2:!allowed.has(option.value);
+    }
+    state.storeFilter=allowed.size===1?[...allowed][0]:'all';
+    select.value=state.storeFilter;
+  }
+  function showWorkspace(){
+    $('bootStatus').hidden=true;$('appShell').hidden=false;
+    renderOrders();render();
+  }
+  async function bootstrap(){
+    const configResponse=await fetch('/api/config',{credentials:'same-origin',cache:'no-store'});
+    const config=await configResponse.json().catch(()=>({}));
+    if(!configResponse.ok)throw Error(config.error||'Could not read the access configuration.');
+    if(!config.authRequired){showWorkspace();return;}
+
+    const userResponse=await fetch('/api/me',{credentials:'same-origin',cache:'no-store'});
+    const userData=await userResponse.json().catch(()=>({}));
+    if(!userResponse.ok)throw Error(userData.error||'Your sign-in expired. Refresh and sign in again.');
+    state.currentUser=userData;state.authReady=true;
+    state.orders=[];state.sales=[];state.salesCoverage={};state.stock=[];
+    state.demo={po:false,sales:false,stock:false};state.loaded={po:false,sales:false,stock:false};
+    $('notice').hidden=true;
+    setStorePermissions(userData.allowedStores||[]);
+    const name=String(userData.user||userData.email||'Authorized user');
+    const initials=name.split(/\s+/).slice(0,2).map(part=>part[0]||'').join('').toUpperCase()||'U';
+    $('userName').textContent=name;$('userEmail').textContent=userData.email||'';
+    $('userAvatar').textContent=initials;$('topAvatar').textContent=initials;$('logoutBtn').hidden=false;
+    await loadRepositoryData();
+    showWorkspace();
   }
   function download(name,text,type='text/csv;charset=utf-8'){
     const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([encoder.encode(text)],{type}));link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
   }
   const quote=value=>`"${String(value??'').replaceAll('"','""')}"`;
-  function bindNotice(){$('dismissNotice').onclick=()=>{$('notice').hidden=true;};}
-  $('poFile').addEventListener('change',event=>importFile('po',event.target.files[0]).catch(error=>alert(error.message)).finally(()=>event.target.value=''));
-  $('salesFile').addEventListener('change',event=>importFile('sales',event.target.files[0]).catch(error=>alert(error.message)).finally(()=>event.target.value=''));
-  $('stockFile').addEventListener('change',event=>importFile('stock',event.target.files[0]).catch(error=>alert(error.message)).finally(()=>event.target.value=''));
-  document.querySelectorAll('[data-import]').forEach(button=>button.addEventListener('click',()=>$(button.dataset.import==='po'?'poFile':button.dataset.import==='sales'?'salesFile':'stockFile').click()));
+  $('logoutBtn').addEventListener('click',async()=>{await fetch('/api/logout',{method:'POST',credentials:'same-origin'}).catch(()=>{});location.reload();});
   $('poSelect').addEventListener('change',render);$('seasonSelect').addEventListener('change',render);
   $('storeFilter').addEventListener('change',()=>{state.storeFilter=$('storeFilter').value;renderOrders();render();});
   $('decisionForm').addEventListener('submit',event=>{event.preventDefault();const report=activeReport();if(!report)return;state.decisions[orderKey(report.order)]={status:$('decisionStatus').value,note:$('decisionNote').value.trim()};$('saveDecisionStatus').textContent='Saved in this session';render();});
@@ -314,5 +380,8 @@
     $('evidenceText').value='';$('evidenceUrl').value='';$('evidenceForm').hidden=true;render();
   });
   $('currentDate').textContent=new Intl.DateTimeFormat('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}).format(new Date()).toUpperCase();
-  bindNotice();renderOrders();render();
+  bootstrap().catch(error=>{
+    const status=$('bootStatus');status.classList.add('boot-error');
+    status.textContent=`Secure workspace could not be loaded: ${error.message||'please refresh or contact the portal administrator.'}`;
+  });
 })();
