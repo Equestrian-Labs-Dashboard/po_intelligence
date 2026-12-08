@@ -6,8 +6,8 @@ on:
     # Weekly Tuesdays at 15:00 UTC (11:00 La Paz); first eligible run is Dec 15, 2026.
     - cron: '0 15 * * 2'
 
-# Match Purchase's repository permission. Live data is committed only after the
-# private-repository gate and served by Pages Functions behind the same user access control.
+# Live data is committed only after the private-repository gate. Cloudflare Pages
+# serves the deployed dashboard and data publicly; the private repo protects source and secrets.
 permissions:
   contents: write
 
