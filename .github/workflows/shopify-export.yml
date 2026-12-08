@@ -1,1 +1,82 @@
+name: P.O. Intelligence · Refresh Shopify exports
 
+on:
+  workflow_dispatch:
+  schedule:
+    # Weekly Tuesdays at 15:00 UTC (11:00 La Paz); first eligible run is Dec 15, 2026.
+    - cron: '0 15 * * 2'
+
+# Match Purchase's repository permission. Live data is committed only after the
+# private-repository gate and served by Pages Functions behind the same user access control.
+permissions:
+  contents: write
+
+concurrency:
+  group: po-intelligence-shopify-export
+  cancel-in-progress: false
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Enforce Purchase start date
+        id: gate
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const parts = new Intl.DateTimeFormat('en-CA', {timeZone:'America/La_Paz',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+          const value = name => parts.find(part => part.type === name).value;
+          const date = `${value('year')}-${value('month')}-${value('day')}`;
+          const enabled = date >= '2026-12-15';
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `enabled=${enabled}\n`);
+          console.log(`P.O. Intelligence Shopify extraction ${enabled ? 'enabled' : 'skipped'} for ${date} (America/La_Paz).`);
+          NODE
+      - name: Require a private repository for business data
+        if: steps.gate.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          private=$(gh api "repos/${GITHUB_REPOSITORY}" --jq '.private')
+          if [ "$private" != "true" ]; then
+            echo "::error::Switch this repository to private before extracting Shopify sales and stock."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.enabled == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.enabled == 'true'
+        with:
+          node-version: '24'
+      - name: Extract complete Corro and Cavali sales and warehouse stock
+        if: steps.gate.outputs.enabled == 'true'
+        env:
+          CORRO_SHOPIFY_STORE: ${{ secrets.CORRO_SHOPIFY_STORE }}
+          CORRO_SHOPIFY_TOKEN: ${{ secrets.CORRO_SHOPIFY_TOKEN }}
+          CAVALI_SHOPIFY_STORE: ${{ secrets.CAVALI_SHOPIFY_STORE }}
+          CAVALI_SHOPIFY_TOKEN: ${{ secrets.CAVALI_SHOPIFY_TOKEN }}
+          SHOPIFY_API_VERSION: ${{ vars.SHOPIFY_API_VERSION || '2026-10' }}
+          SHOPIFYQL_PAGE_SIZE: ${{ vars.SHOPIFYQL_PAGE_SIZE || '1000' }}
+          SHOPIFYQL_MIN_DELAY_MS: ${{ vars.SHOPIFYQL_MIN_DELAY_MS || '6500' }}
+          PO_EXPORT_DIR: ${{ runner.temp }}/po-intelligence-shopify
+        run: node scripts/sync-shopify.mjs
+      - name: Publish the authenticated Cloudflare Pages data files
+        if: steps.gate.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p data/shopify
+          cp "${RUNNER_TEMP}/po-intelligence-shopify/po-shopify-sales-corro.json" data/shopify/corro-sales.json
+          cp "${RUNNER_TEMP}/po-intelligence-shopify/po-shopify-inventory-corro.csv" data/shopify/corro-inventory.csv
+          cp "${RUNNER_TEMP}/po-intelligence-shopify/po-shopify-sales-cavali.json" data/shopify/cavali-sales.json
+          cp "${RUNNER_TEMP}/po-intelligence-shopify/po-shopify-inventory-cavali.csv" data/shopify/cavali-inventory.csv
+          git config user.name 'po-intelligence-sync[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/shopify/corro-sales.json data/shopify/corro-inventory.csv data/shopify/cavali-sales.json data/shopify/cavali-inventory.csv
+          if ! git diff --cached --quiet; then
+            git commit -m 'data: weekly P.O. Intelligence Shopify refresh'
+            git push
+          else
+            echo 'Shopify export is unchanged; no data commit needed.'
+          fi
